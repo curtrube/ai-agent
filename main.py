@@ -1,10 +1,15 @@
 import argparse
+import json
 import os
 import sys
 
 from dotenv import load_dotenv
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
+
+from call_function import call_function
+from call_functions import available_functions
+from prompts import system_prompt
 
 
 def main():
@@ -26,10 +31,13 @@ def main():
         sys.exit("no user prompt provided")
 
     messages: list[ChatCompletionMessageParam] = [
-        {"role": "user", "content": args.user_prompt}
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": args.user_prompt},
     ]
 
-    resp = client.chat.completions.create(model="openrouter/free", messages=messages)
+    resp = client.chat.completions.create(
+        model="openrouter/free", messages=messages, tools=available_functions
+    )
 
     if args.verbose:
         if resp.usage is None:
@@ -37,6 +45,16 @@ def main():
         print(f"User prompt: {messages[0]['content']}")
         print(f"Prompt tokens: {resp.usage.prompt_tokens}")
         print(f"Response tokens: {resp.usage.completion_tokens}")
+
+    message = resp.choices[0].message
+    if message.tool_calls:
+        for tool_call in message.tool_calls:
+            result_message = call_function(tool_call, args.verbose)
+            if result_message["content"] == "":
+                raise Exception("missing content from tool function call")
+            if args.verbose:
+                print(f"-> {result_message['content']}")
+
     print(f"Response:\n{resp.choices[0].message.content}")
 
 
