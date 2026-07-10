@@ -35,27 +35,40 @@ def main():
         {"role": "user", "content": args.user_prompt},
     ]
 
+    if args.verbose:
+        print(f"User prompt: {args.user_prompt}")
+
+    generate_content(client, messages, args.verbose)
+
+
+def generate_content(client: OpenAI, messages: list, verbose: bool) -> None:
     resp = client.chat.completions.create(
-        model="openrouter/free", messages=messages, tools=available_functions
+        model="openrouter/free",
+        messages=messages,
+        tools=available_functions,
     )
 
-    if args.verbose:
-        if resp.usage is None:
-            raise RuntimeError("usage property is None")
-        print(f"User prompt: {messages[0]['content']}")
+    if resp.usage is None:
+        raise RuntimeError("API response appears to be malformed")
+
+    if verbose:
         print(f"Prompt tokens: {resp.usage.prompt_tokens}")
         print(f"Response tokens: {resp.usage.completion_tokens}")
 
     message = resp.choices[0].message
-    if message.tool_calls:
-        for tool_call in message.tool_calls:
-            result_message = call_function(tool_call, args.verbose)
-            if result_message["content"] == "":
-                raise Exception("missing content from tool function call")
-            if args.verbose:
-                print(f"-> {result_message['content']}")
+    if not message.tool_calls:
+        print("Response:")
+        print(message.content)
+        return
 
-    print(f"Response:\n{resp.choices[0].message.content}")
+    for tool_call in message.tool_calls:
+        if tool_call.type != "function":
+            continue
+        result_message = call_function(tool_call, verbose)
+        if not result_message.get("content"):
+            raise RuntimeError(f"Empty function response for {tool_call.function.name}")
+        if verbose:
+            print(f"-> {result_message['content']}")
 
 
 if __name__ == "__main__":
